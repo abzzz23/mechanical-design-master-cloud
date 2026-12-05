@@ -1,14 +1,26 @@
-"""Verify Render HTTPS with OAuth-style public discovery and optional dev-token test."""
-import base64, getpass, hashlib, json, os, ssl, time, urllib.request
+"""Verify the deployed MCP service and its real solver over HTTPS."""
+import argparse, base64, getpass, hashlib, json, os, ssl, time, urllib.request
 BASE="https://mechanical-design-master-cloud-dev.onrender.com"
 VERSION="2025-11-25"
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl): return None
 opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
-def verify(public_only=False):
+def verify(public_only=False, oauth=False):
     with opener.open(BASE+"/healthz",timeout=120) as r: health=json.load(r)
     if health.get("service")!="mdm-cloud" or health.get("configured") is not True: raise RuntimeError("Unexpected health")
-    print("PASS: HTTPS health",health.get("auth_mode"))
+    expected_mode = "oauth" if oauth else "developer-token"
+    if health.get("auth_mode") != expected_mode:
+        raise RuntimeError(f"Expected Render auth mode {expected_mode}")
+    print("PASS: HTTPS health", expected_mode)
+    metadata_url = BASE + "/.well-known/oauth-protected-resource/mcp"
+    if oauth:
+        with opener.open(metadata_url, timeout=30) as response:
+            metadata = json.load(response)
+        if (metadata.get("resource") != BASE + "/mcp"
+                or "mdm:solve" not in metadata.get("scopes_supported", [])
+                or not metadata.get("authorization_servers")):
+            raise RuntimeError("Unexpected OAuth protected-resource metadata")
+        print("PASS: HTTPS OAuth protected-resource metadata")
     seq=0
     def rpc(method,params=None,token=None,notification=False):
         nonlocal seq
@@ -37,13 +49,18 @@ def verify(public_only=False):
     denied=rpc("tools/call",{"name":"submit_pro_fea","arguments":{"benchmark":True}})
     if denied.get("isError") is not True or "mcp/www_authenticate" not in denied.get("_meta",{}):
         raise RuntimeError("unauthenticated tool call did not return OAuth challenge")
+    if oauth and f'resource_metadata="{metadata_url}"' not in denied["_meta"]["mcp/www_authenticate"][0]:
+        raise RuntimeError("OAuth challenge did not point to protected-resource metadata")
     print("PASS: public tools/list/capabilities; protected tool challenge")
     if public_only:
         print("PUBLIC_HTTPS_CHECK_OK")
         return
-    token=os.environ.get("MDM_DEV_TOKEN","").strip()
-    if not token and os.environ.get("CI")!="true": token=getpass.getpass("Developer token (hidden): ").strip()
-    if len(token)<32: raise RuntimeError("Missing MDM_DEV_TOKEN GitHub secret")
+    credential = "MDM_OAUTH_ACCESS_TOKEN" if oauth else "MDM_DEV_TOKEN"
+    token = os.environ.get(credential, "").strip()
+    if not token and os.environ.get("CI") != "true":
+        token = getpass.getpass(f"{credential} (hidden): ").strip()
+    if not token or (not oauth and len(token) < 32):
+        raise RuntimeError(f"Missing or invalid {credential}")
     hello=rpc("initialize",{"protocolVersion":VERSION,"capabilities":{},"clientInfo":{"name":"mdm-https-verifier","version":"1.1"}},token)
     if hello.get("protocolVersion")!=VERSION: raise RuntimeError("protocol mismatch")
     rpc("notifications/initialized",notification=True,token=token)
@@ -69,4 +86,9 @@ def verify(public_only=False):
     finally:
         if state and state["state"]!="RUNNING": call("delete_pro_job",{"job_id":jid},token)
     print("REAL_RENDER_HTTPS_BENCHMARK_OK")
-if __name__=="__main__": verify("--public-only" in __import__("sys").argv[1:])
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--public-only", action="store_true", help="Skip authenticated solving")
+    parser.add_argument("--oauth", action="store_true", help="Expect OAuth and use a provider-issued access token")
+    args = parser.parse_args()
+    verify(public_only=args.public_only, oauth=args.oauth)
