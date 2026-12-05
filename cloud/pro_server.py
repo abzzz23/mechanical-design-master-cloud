@@ -39,7 +39,7 @@ def _call(name,args):
     if name == 'get_solver_capabilities':
         if args: raise ValueError('No arguments expected')
         return capabilities()
-    if name in {t['name'] for t in jobs.TOOLS}: return jobs.call(name,args)
+    if name in {t['name'] for t in jobs.TOOLS}: return jobs.call(name,args,principal)
     if name != 'solve_tet4_static': raise ValueError('Unknown tool')
     if set(args) != set(SCHEMA['required']): raise ValueError('Missing or unexpected input fields')
     if not LOCK.acquire(blocking=False): raise ValueError('Solver busy')
@@ -51,7 +51,7 @@ def _call(name,args):
         return result
     finally: LOCK.release()
 
-def call(name,args):
+def call(name,args,principal):
     if name=='solve_tet4_static':
         with jobs.LOCK:
             if any(v['state']=='RUNNING' for v in jobs.JOBS.values()): raise ValueError('Solver busy')
@@ -97,24 +97,24 @@ async def mcp(request):
     elif method=='tools/list': result={'tools':TOOLS}
     elif method=='tools/call':
         name=params.get('name')
-        if name != 'get_solver_capabilities':
-            try:
-                config = await run_in_threadpool(oauth_auth.load_config)
-            except Exception:
-                return Response(status_code=503)
-            dev_token = os.environ.get('MDM_DEV_TOKEN','')
-            if config is None and len(dev_token)<32:
-                return Response(status_code=503)
-            valid = await run_in_threadpool(oauth_auth.authenticate, request.headers.get('authorization',''), config, dev_token)
-            if not valid:
-                result={'content':[{'type':'text','text':'Authentication required. Link an authorized account and retry.'}],
-                        'isError':True,'_meta':{'mcp/www_authenticate':[oauth_auth.challenge(config)]}}
-                return JSONResponse({'jsonrpc':'2.0','id':id,'result':result},
-                                    headers={'WWW-Authenticate':oauth_auth.challenge(config)})
         try:
             args=params.get('arguments',{})
             if not isinstance(args,dict): raise ValueError('Arguments must be an object')
-            data=await run_in_threadpool(call,name,args)
+            principal = 'public'
+            if name != 'get_solver_capabilities':
+                try:
+                    config = await run_in_threadpool(oauth_auth.load_config)
+                except Exception:
+                    return Response(status_code=503)
+                dev_token = os.environ.get('MDM_DEV_TOKEN','')
+                if config is None and len(dev_token)<32:
+                    return Response(status_code=503)
+                principal = await run_in_threadpool(oauth_auth.authenticate, request.headers.get('authorization',''), config, dev_token)
+                if not principal:
+                    result={'content':[{'type':'text','text':'Authentication required. Link an authorized account and retry.'}],
+                            'isError':True,'_meta':{'mcp/www_authenticate':[oauth_auth.challenge(config)]}}
+                    return JSONResponse({'jsonrpc':'2.0','id':id,'result':result},headers={'WWW-Authenticate':oauth_auth.challenge(config)})
+            data=await run_in_threadpool(call,name,args,principal)
             result={'content':[{'type':'text','text':json.dumps(data,allow_nan=False)}],'structuredContent':data,'isError':False}
         except (ValueError,KeyError,TypeError,OverflowError,ArithmeticError) as exc:
             result={'content':[{'type':'text','text':str(exc)}],'isError':True}

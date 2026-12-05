@@ -12,7 +12,7 @@ def settings(monkeypatch):
     key = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(priv.public_key()))
     key.update(kid="test", use="sig", alg="RS256")
     for k, v in {"MDM_OAUTH_ENABLED":"1", "MDM_OAUTH_ISSUER":"https://issuer.example/",
-                 "MDM_OAUTH_OWNER_SUB":"owner", "MDM_OAUTH_CLIENT_ID":"client",
+                 "MDM_OAUTH_ALLOWED_SUBJECTS":"owner", "MDM_OAUTH_CLIENT_ID":"client",
                  "MDM_OAUTH_JWKS":json.dumps({"keys":[key]}), "MDM_DEV_TOKEN":"t"*40}.items():
         monkeypatch.setenv(k,v)
     def token(**changes):
@@ -87,6 +87,28 @@ def test_dev_token_disabled_when_oauth_enabled(monkeypatch,settings):
     assert protected_call(c,"t"*40).json()["result"]["_meta"]
     monkeypatch.delenv("MDM_OAUTH_ENABLED")
     assert protected_call(c,"t"*40).json()["result"]["isError"] is True
+
+def test_multi_user_data_isolation(monkeypatch,settings,tmp_path):
+    from cloud import jobs
+    import base64, hashlib
+    c=TestClient(pro_server.app)
+    monkeypatch.delenv("MDM_OAUTH_ALLOWED_SUBJECTS")
+    one=settings()
+    two=settings(sub="auth0|second-user")
+    payload=b"ISO-10303-21;\nEND-ISO-10303-21;"
+    digest=hashlib.sha256(payload).hexdigest()
+    monkeypatch.setenv("MDM_APPROVED_STEP_SHA256",digest)
+    uploaded=rpc(c,"tools/call",{"name":"upload_step","arguments":{"base64":base64.b64encode(payload).decode(),"sha256":digest}},one).json()["result"]["structuredContent"]
+    assert uploaded["upload_id"]
+    foreign=rpc(c,"tools/call",{"name":"submit_pro_fea","arguments":{"benchmark":False,"upload_id":uploaded["upload_id"],"spec":jobs.SPEC}},two).json()["result"]
+    assert foreign["isError"] and "Unknown approved upload" in foreign["content"][0]["text"]
+    jid="private-job-id"; folder=tmp_path/"job"; folder.mkdir()
+    jobs.JOBS[jid]={"owner":"owner","path":folder,"state":"COMPLETED_NUMERICAL_CANDIDATE","created":time.time(),"sizes":None}
+    hidden=rpc(c,"tools/call",{"name":"get_pro_job","arguments":{"job_id":jid}},two).json()["result"]
+    assert hidden["isError"] and "Unknown job" in hidden["content"][0]["text"]
+    visible=rpc(c,"tools/call",{"name":"get_pro_job","arguments":{"job_id":jid}},one).json()["result"]
+    assert visible["isError"] is False and visible["structuredContent"]["job_id"]==jid
+    del jobs.JOBS[jid]
 
 def test_fail_closed_when_oauth_misconfigured(monkeypatch,settings):
     c=TestClient(pro_server.app)

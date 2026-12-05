@@ -14,7 +14,7 @@ DOCS = "https://github.com/abzzz23/mechanical-design-master-cloud/blob/feature/c
 @dataclass(frozen=True)
 class Config:
     issuer: str
-    owner: str
+    allowed_subjects: tuple
     client: str
     jwks: tuple
     jwks_client: object = None
@@ -26,12 +26,12 @@ def load_config():
     u = urlsplit(issuer)
     if u.scheme != "https" or not u.hostname or u.username or u.password or u.query or u.fragment:
         raise ValueError("Invalid OAuth issuer configuration")
-    owner = os.environ.get("MDM_OAUTH_OWNER_SUB", "")
+    allowed = tuple(x.strip() for x in os.environ.get("MDM_OAUTH_ALLOWED_SUBJECTS", "").split(",") if x.strip())
     client = os.environ.get("MDM_OAUTH_CLIENT_ID", "")
     raw = os.environ.get("MDM_OAUTH_JWKS", "")
     jwks_url = os.environ.get("MDM_OAUTH_JWKS_URL", "")
-    if not owner or not client or bool(raw) == bool(jwks_url) or len(raw) > 65536:
-        raise ValueError("Configure owner, client and exactly one public JWKS source")
+    if not client or bool(raw) == bool(jwks_url) or len(raw) > 65536:
+        raise ValueError("Configure client and exactly one public JWKS source")
     keys = {}
     client_obj = None
     if raw:
@@ -59,7 +59,7 @@ def load_config():
         if jw.scheme != "https" or not jw.hostname or jw.hostname.lower() != u.hostname.lower() or jw.username or jw.password or jw.query or jw.fragment:
             raise ValueError("JWKS URL must be HTTPS on the configured issuer host")
         client_obj = jwt.PyJWKClient(jwks_url, cache_jwk_set=True, lifespan=300, timeout=5)
-    return Config(issuer, owner, client, tuple(keys.items()), client_obj)
+    return Config(issuer, allowed, client, tuple(keys.items()), client_obj)
 
 def oauth_valid(token, config):
     if not config or not isinstance(token, str) or len(token) > 8192:
@@ -81,15 +81,16 @@ def oauth_valid(token, config):
             return False
         if "resource" in claims and claims["resource"] != RESOURCE:
             return False
-        if claims.get("sub") != config.owner:
-            return False
+        subject = claims.get("sub")
+        if not isinstance(subject, str) or not subject or (config.allowed_subjects and subject not in config.allowed_subjects):
+            return None
         clients = [claims[k] for k in ("client_id", "azp") if k in claims]
         if not clients or any(value != config.client for value in clients):
             return False
         scope = claims.get("scope")
-        return isinstance(scope, str) and SCOPE in scope.split()
+        return claims if isinstance(scope, str) and SCOPE in scope.split() else None
     except Exception:
-        return False
+        return None
 
 def authenticate(header, config, dev_token):
     if not isinstance(header, str) or len(header) > 8200 or not header.startswith("Bearer "):
@@ -97,8 +98,9 @@ def authenticate(header, config, dev_token):
     token = header[7:]
     # Enabling OAuth disables the legacy developer-token bypass.
     if config is not None:
-        return oauth_valid(token, config)
-    return len(dev_token) >= 32 and hmac.compare_digest(token.encode(), dev_token.encode())
+        claims = oauth_valid(token, config)
+        return claims["sub"] if claims else None
+    return "developer" if len(dev_token) >= 32 and hmac.compare_digest(token.encode(), dev_token.encode()) else None
 
 def metadata(config):
     return {"resource": RESOURCE, "authorization_servers": [config.issuer],

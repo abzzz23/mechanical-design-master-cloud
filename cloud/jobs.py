@@ -5,7 +5,7 @@ from cloud.pro_fea import validate
 ROOT=Path(tempfile.mkdtemp(prefix='mdm-jobs-'))
 LOCK=threading.RLock()
 JOBS={}; UPLOADS={}
-MAX_STEP=512*1024; MAX_JOBS=4; TTL=1800; MAX_ARTIFACT=16*1024**2
+MAX_STEP=512*1024; MAX_JOBS_PER_USER=4; MAX_JOBS_TOTAL=12; MAX_UPLOADS_PER_USER=4; MAX_UPLOADS_TOTAL=12; TTL=1800; MAX_ARTIFACT=16*1024**2
 NAMES={'summary.json','report.json','results.vtk','job.frd','job.dat','job.inp','mesh.msh','solver.log','stress.svg','displacement.svg','convergence.json'}
 SPEC={'units':'N-mm-MPa','mesh_size_mm':.4,'E_MPa':1000,'poisson':.25,'plane_tol_mm':1e-6,'constraints':[{'axis':a,'value_mm':0,'dofs':[i+1]} for i,a in enumerate('xyz')],'loads':[{'axis':'x','value_mm':1,'force_N':[10,0,0]}]}
 def schema(properties,required=()):
@@ -22,7 +22,7 @@ tool('delete_pro_job','Delete a finished job and all its files.',{'job_id':S},('
 def caps():
     import importlib.util
     ok=bool(shutil.which('ccx') and importlib.util.find_spec('gmsh'))
-    return {'professional_static':'AVAILABLE' if ok else 'NOT_CONFIGURED','step_upload':'APPROVAL_REQUIRED','max_step_bytes':MAX_STEP,'concurrency':1,'retained_jobs':MAX_JOBS,'ttl_seconds':TTL,'auth':'single operator bearer token, not OAuth or tenant isolation'}
+    return {'professional_static':'AVAILABLE' if ok else 'NOT_CONFIGURED','step_upload':'APPROVAL_REQUIRED','max_step_bytes':MAX_STEP,'concurrency':1,'retained_jobs_per_user':MAX_JOBS_PER_USER,'retained_jobs_total':MAX_JOBS_TOTAL,'uploads_per_user':MAX_UPLOADS_PER_USER,'concurrency':1,'ttl_seconds':TTL,'auth':'OAuth subject-scoped jobs; only allowlisted STEP uploads'}
 def cleanup():
     now=time.time()
     for k,v in list(UPLOADS.items()):
@@ -57,7 +57,7 @@ def monitor(job,proc):
                 except OSError: pass
             shutil.rmtree(p,ignore_errors=True)
         job['finished']=time.time()
-def call(name,args):
+def call(name,args,principal):
     if not isinstance(args,dict): raise ValueError('Object required')
     with LOCK:
         cleanup()
@@ -68,21 +68,22 @@ def call(name,args):
             digest=hashlib.sha256(data).hexdigest()
             approved=set(os.environ.get('MDM_APPROVED_STEP_SHA256','').split(','))
             if len(data)>MAX_STEP or digest!=args['sha256'] or digest not in approved or not data.startswith(b'ISO-10303-21;') or b'END-ISO-10303-21;' not in data[-100:]: raise ValueError('STEP not approved or invalid')
-            if len(UPLOADS)>=MAX_JOBS: raise ValueError('Upload quota exceeded')
+            if len(UPLOADS)>=MAX_UPLOADS_TOTAL or sum(1 for v in UPLOADS.values() if v['owner']==principal)>=MAX_UPLOADS_PER_USER: raise ValueError('Upload quota exceeded')
             uid=uuid.uuid4().hex; p=ROOT/(uid+'.step'); p.write_bytes(data)
-            UPLOADS[uid]={'path':p,'created':time.time(),'sha256':digest}
+            UPLOADS[uid]={'owner':principal,'path':p,'created':time.time(),'sha256':digest}
             return {'upload_id':uid,'sha256':digest,'bytes':len(data)}
         if name=='submit_pro_fea':
             if set(args)-{'benchmark','upload_id','spec','sizes','tolerance'} or type(args.get('benchmark'))!=bool: raise ValueError('Explicit benchmark boolean required')
             if not caps()['professional_static']=='AVAILABLE': raise ValueError('Professional solvers not configured')
-            if len(JOBS)>=MAX_JOBS or any(v['state']=='RUNNING' for v in JOBS.values()): raise ValueError('Job quota or solver busy')
+            if len(JOBS)>=MAX_JOBS_TOTAL or sum(1 for v in JOBS.values() if v['owner']==principal)>=MAX_JOBS_PER_USER or any(v['state']=='RUNNING' for v in JOBS.values()): raise ValueError('Job quota or solver busy')
             benchmark=args['benchmark']
             if benchmark:
                 if 'spec' in args or 'upload_id' in args: raise ValueError('Benchmark uses immutable cube specification')
                 spec=SPEC; src=None
             else:
-                if args.get('upload_id') not in UPLOADS: raise ValueError('Unknown approved upload')
-                src=UPLOADS[args['upload_id']]['path']; spec=args.get('spec')
+                upload=UPLOADS.get(args.get('upload_id'))
+                if not upload or upload['owner']!=principal: raise ValueError('Unknown approved upload')
+                src=upload['path']; spec=args.get('spec')
                 if not isinstance(spec,dict): raise ValueError('Explicit spec required')
             validate(spec)
             if len(spec['constraints'])>12 or len(spec['loads'])>12: raise ValueError('Too many regions')
@@ -100,11 +101,11 @@ def call(name,args):
                     proc=subprocess.Popen([sys.executable,'-m','cloud.pro_worker'],cwd=p,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
             except Exception:
                 shutil.rmtree(p,ignore_errors=True); raise
-            job={'path':p,'state':'RUNNING','created':time.time(),'sizes':sizes,'benchmark':benchmark}
+            job={'owner':principal,'path':p,'state':'RUNNING','created':time.time(),'sizes':sizes,'benchmark':benchmark}
             JOBS[jid]=job; threading.Thread(target=monitor,args=(job,proc),daemon=True).start()
             return {'job_id':jid,'state':job['state']}
         jid=args.get('job_id')
-        if not isinstance(jid,str) or jid not in JOBS: raise ValueError('Unknown job')
+        if not isinstance(jid,str) or jid not in JOBS or JOBS[jid]['owner']!=principal: raise ValueError('Unknown job')
         job=JOBS[jid]
         if name=='get_pro_job':
             if set(args)!={'job_id'}: raise ValueError('Unexpected fields')

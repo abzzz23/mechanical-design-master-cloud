@@ -1,21 +1,33 @@
-# Optional single-operator OAuth resource-server adapter
+# OAuth 2.1 resource-server configuration (candidate)
 
-Candidate, not live OAuth authorization. Existing Render deployment passed the
-authenticated real HTTPS benchmark on 2026-12-05 (Actions run 47481668414).
-No third-party identity provider has been provisioned. The adapter does not
-implement authorization-code issuance, PKCE, or client registration itself.
-See https://developers.openai.com/plugins/build/auth for client requirements.
+The service implements the MCP resource-server half only. It does not issue authorization codes, refresh tokens, or register clients. The external identity provider must support OIDC discovery, authorization-code + PKCE (S256), CIMD or DCR, and echo the MCP resource URI into the access-token audience.
 
-Keep MDM_OAUTH_ENABLED unset until the identity provider has been configured
-and a genuine OAuth flow has been tested. Requires a provider issuing signed
-RS256 access tokens with exact resource audience, sub, authorized client ID,
-scope mdm:solve, expiry and issuance time. Configure these Render variables:
-MDM_OAUTH_ENABLED=1, MDM_OAUTH_ISSUER, MDM_OAUTH_OWNER_SUB,
-MDM_OAUTH_CLIENT_ID, MDM_OAUTH_JWKS (public keys only). Static JWKS requires
-operator rotation. Reject unknown key IDs, algorithm changes, wrong issuer,
-audience, client, subject, missing scope and expired tokens. Metadata discovery
-is exposed only when enabled. Existing developer token stays supported.
-All authenticated sessions share one operator's job store; not multi-tenant.
-Do not enable public signup or distribute this as a multi-user plugin.
-Test actual provider authorization, token refresh and revocation behavior,
-MCP Inspector and ChatGPT connection before shipping. No secrets in Git.
+Canonical resource: https://mechanical-design-master-cloud-dev.onrender.com/mcp
+Required scope: mdm:solve
+Protected-resource metadata:
+https://mechanical-design-master-cloud-dev.onrender.com/.well-known/oauth-protected-resource/mcp
+
+## Auth0 setup
+
+1. Create a Free Auth0 tenant. Do not add a payment method or enable paid add-ons.
+2. Dashboard -> Applications -> APIs -> Create API.
+   - Identifier must exactly equal the canonical resource URI above.
+   - Signing algorithm: RS256.
+   - Enable RBAC and add permission mdm:solve.
+3. Enable the tenant's default audience as that API identifier, following the OpenAI authenticated MCP scaffold. Enable offline access / refresh tokens so ChatGPT can renew the grant.
+4. Dashboard -> Settings -> Advanced: enable Client ID Metadata Document (CIMD) registration. Import the ChatGPT CIMD URL shown by the ChatGPT connection UI; do not guess or hard-code a client ID before the connection exists.
+5. Grant that CIMD client user-delegated access to the API and the mdm:solve scope. Create a test user and assign the permission.
+6. Check the tenant's OIDC discovery document and JWKS endpoint.
+
+## Render environment
+
+Set only after a real Auth0 tenant and ChatGPT CIMD client have been created:
+- MDM_OAUTH_ENABLED=1
+- MDM_OAUTH_ISSUER=https://YOUR_TENANT_DOMAIN/
+- MDM_OAUTH_CLIENT_ID=EXACT_CHATGPT_CIMD_CLIENT_ID
+- MDM_OAUTH_JWKS_URL=https://YOUR_TENANT_DOMAIN/.well-known/jwks.json
+- Optional MDM_OAUTH_ALLOWED_SUBJECTS=comma-separated Auth0 sub values. If unset, any user in the configured Auth0 tenant who receives mdm:solve from the approved client can connect.
+
+The service validates RS256 signature, issuer, audience, subject, client, expiry, issued-at, optional resource claim and scope. OAuth mode disables the legacy MDM_DEV_TOKEN bypass. The JWT subject is used as the per-user owner namespace for upload/job access. Each subject can retain four jobs and four uploads; the instance retains twelve jobs/uploads total and has one global solver slot. Jobs are in-memory and restart erases them. Upload hashes still require operator approval; arbitrary user STEP uploads are not enabled until native CAD parser isolation is strengthened.
+
+Before public release, verify a genuine ChatGPT authorization-code + PKCE flow, refresh-token renewal, revocation, multiple-user isolation, and an actual solver job via the public HTTPS endpoint. Never put client secrets, access tokens, refresh tokens, or private keys in Git or this document.
