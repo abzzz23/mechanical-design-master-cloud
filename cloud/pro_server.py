@@ -25,8 +25,8 @@ TOOLS = [{'name':'get_solver_capabilities','description':'Use this to inspect av
          {'name':'solve_tet4_static','description':'Use this for small supplied conforming TET4 meshes. Requires OAuth scope mdm:solve. Zero-based node indices; DOFs 0=x 1=y 2=z; nodal forces in N. Returns numerical candidate, not certified analysis.','inputSchema':SCHEMA,'annotations':{'readOnlyHint':True,'openWorldHint':False}}]
 TOOLS = TOOLS + jobs.TOOLS
 for item in TOOLS:
-    item['securitySchemes'] = ([{'type':'noauth'}] if item['name']=='get_solver_capabilities'
-                               else [{'type':'oauth2','scopes':[oauth_auth.SCOPE]}])
+    item['_meta'] = {'securitySchemes': ([{'type':'noauth'}] if item['name']=='get_solver_capabilities'
+                                          else [{'type':'oauth2','scopes':[oauth_auth.SCOPE]}])}
 
 def capabilities():
     return {'linear_static_tet4':'AVAILABLE','limits':{'nodes':MAX_NODES,'elements':MAX_ELEMENTS},

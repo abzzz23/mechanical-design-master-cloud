@@ -31,7 +31,7 @@ def verify(public_only=False):
     tools=rpc("tools/list")["tools"]
     if len(tools)!=7: raise RuntimeError("tool count")
     protected=next(t for t in tools if t["name"]=="submit_pro_fea")
-    if protected.get("securitySchemes")!=[{"type":"oauth2","scopes":["mdm:solve"]}]: raise RuntimeError("tool OAuth scheme missing")
+    if protected.get("_meta",{}).get("securitySchemes")!=[{"type":"oauth2","scopes":["mdm:solve"]}]: raise RuntimeError("tool OAuth scheme missing")
     public=call("get_solver_capabilities",{})
     if public["professional"]["professional_static"]!="AVAILABLE": raise RuntimeError("solver unavailable")
     denied=rpc("tools/call",{"name":"submit_pro_fea","arguments":{"benchmark":True}})

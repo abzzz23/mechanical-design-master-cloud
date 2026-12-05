@@ -39,7 +39,7 @@ def test_metadata_and_tool_security(settings):
     assert meta["resource"]==a.RESOURCE and meta["authorization_servers"]==["https://issuer.example/"]
     assert a.SCOPE in meta["scopes_supported"]
     tools=rpc(c,"tools/list").json()["result"]["tools"]
-    schemes={t["name"]:t["securitySchemes"] for t in tools}
+    schemes={t["name"]:t["_meta"]["securitySchemes"] for t in tools}
     assert schemes["get_solver_capabilities"]==[{"type":"noauth"}]
     assert schemes["upload_step"]==[{"type":"oauth2","scopes":[a.SCOPE]}]
 
