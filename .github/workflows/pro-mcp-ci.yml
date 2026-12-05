@@ -24,7 +24,7 @@ jobs:
           path: benchmark-output/
       - run: docker build -f Dockerfile.pro-mcp -t mdm-pro-mcp .
       - run: |
-          docker run -d --name mdm-test -p 127.0.0.1:10000:10000 -e MDM_DEV_TOKEN=test-only-012345678901234567890123456789 mdm-pro-mcp
-          trap 'docker rm -f mdm-test' EXIT
+          docker run -d --memory=512m --cpus=0.1 --name mdm-test -p 127.0.0.1:10000:10000 -e MDM_DEV_TOKEN=test-only-012345678901234567890123456789 mdm-pro-mcp
+          trap 'docker logs mdm-test; docker rm -f mdm-test' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:10000/healthz && break; sleep 1; done
           MDM_DEV_TOKEN=test-only-012345678901234567890123456789 python cloud/smoke_pro_http.py

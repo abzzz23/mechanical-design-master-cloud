@@ -45,6 +45,16 @@ def monitor(job,proc):
             except ValueError: job['state']='FAILED'
         else: job['state']='FAILED'
         if job['state']=='FAILED':
+            # Only immutable synthetic benchmark logs may go to deployment diagnostics.
+            if job.get('benchmark'):
+                try:
+                    print('MDM_BENCHMARK_FAILED returncode='+str(code),flush=True)
+                    for logfile in [p/'worker.log', *p.glob('result/**/solver.log')]:
+                        if logfile.is_file():
+                            with logfile.open('rb') as f:
+                                f.seek(max(0,logfile.stat().st_size-6000))
+                                print(f.read(6000).decode(errors='replace'),flush=True)
+                except OSError: pass
             shutil.rmtree(p,ignore_errors=True)
         job['finished']=time.time()
 def call(name,args):
@@ -90,7 +100,7 @@ def call(name,args):
                     proc=subprocess.Popen([sys.executable,'-m','cloud.pro_worker'],cwd=p,env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
             except Exception:
                 shutil.rmtree(p,ignore_errors=True); raise
-            job={'path':p,'state':'RUNNING','created':time.time(),'sizes':sizes}
+            job={'path':p,'state':'RUNNING','created':time.time(),'sizes':sizes,'benchmark':benchmark}
             JOBS[jid]=job; threading.Thread(target=monitor,args=(job,proc),daemon=True).start()
             return {'job_id':jid,'state':job['state']}
         jid=args.get('job_id')
