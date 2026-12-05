@@ -32,9 +32,9 @@ def capabilities():
     return {'linear_static_tet4':'AVAILABLE','limits':{'nodes':MAX_NODES,'elements':MAX_ELEMENTS},
             'gmsh':jobs.caps()['professional_static'],'calculix':jobs.caps()['professional_static'],'simscale':'NOT_CONFIGURED','cfd':'NOT_CONFIGURED',
             'thermal':'NOT_CONFIGURED','multibody':'NOT_CONFIGURED','electromagnetic':'NOT_CONFIGURED',
-            'professional':jobs.caps(),'step_meshing':'APPROVED_ONLY','auth':'OAuth 2.1 single-operator allowlist when enabled; developer bearer only in OAuth-disabled mode'}
+            'professional':jobs.caps(),'step_meshing':'APPROVED_ONLY','auth':'OAuth 2.1 subject-scoped multi-user access when enabled; developer bearer only in OAuth-disabled mode'}
 
-def _call(name,args):
+def _call(name,args,principal):
     global LAST_RUN
     if name == 'get_solver_capabilities':
         if args: raise ValueError('No arguments expected')
@@ -55,8 +55,8 @@ def call(name,args,principal):
     if name=='solve_tet4_static':
         with jobs.LOCK:
             if any(v['state']=='RUNNING' for v in jobs.JOBS.values()): raise ValueError('Solver busy')
-            return _call(name,args)
-    return _call(name,args)
+            return _call(name,args,principal)
+    return _call(name,args,principal)
 
 async def health(request):
     try:

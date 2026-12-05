@@ -1,4 +1,4 @@
-"""Bounded single-user solver worker. Process limits are not a security sandbox."""
+"""Bounded per-job solver worker. Process limits are not a security sandbox."""
 import os, sys, json, resource
 from pathlib import Path
 resource.setrlimit(resource.RLIMIT_CPU,(45,46))

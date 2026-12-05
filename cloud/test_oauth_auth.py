@@ -109,6 +109,7 @@ def test_multi_user_data_isolation(monkeypatch,settings,tmp_path):
     visible=rpc(c,"tools/call",{"name":"get_pro_job","arguments":{"job_id":jid}},one).json()["result"]
     assert visible["isError"] is False and visible["structuredContent"]["job_id"]==jid
     del jobs.JOBS[jid]
+    jobs.UPLOADS.pop(uploaded["upload_id"],None)
 
 def test_fail_closed_when_oauth_misconfigured(monkeypatch,settings):
     c=TestClient(pro_server.app)

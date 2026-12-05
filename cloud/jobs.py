@@ -1,4 +1,4 @@
-"""Authenticated single-operator job manager. No arbitrary paths, decks, URLs or code."""
+"""Subject-isolated authenticated job manager. No arbitrary paths, decks, URLs or code."""
 import base64, binascii, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from cloud.pro_fea import validate
@@ -22,7 +22,7 @@ tool('delete_pro_job','Delete a finished job and all its files.',{'job_id':S},('
 def caps():
     import importlib.util
     ok=bool(shutil.which('ccx') and importlib.util.find_spec('gmsh'))
-    return {'professional_static':'AVAILABLE' if ok else 'NOT_CONFIGURED','step_upload':'APPROVAL_REQUIRED','max_step_bytes':MAX_STEP,'concurrency':1,'retained_jobs_per_user':MAX_JOBS_PER_USER,'retained_jobs_total':MAX_JOBS_TOTAL,'uploads_per_user':MAX_UPLOADS_PER_USER,'concurrency':1,'ttl_seconds':TTL,'auth':'OAuth subject-scoped jobs; only allowlisted STEP uploads'}
+    return {'professional_static':'AVAILABLE' if ok else 'NOT_CONFIGURED','step_upload':'APPROVAL_REQUIRED','max_step_bytes':MAX_STEP,'retained_jobs_per_user':MAX_JOBS_PER_USER,'retained_jobs_total':MAX_JOBS_TOTAL,'uploads_per_user':MAX_UPLOADS_PER_USER,'concurrency':1,'ttl_seconds':TTL,'auth':'OAuth subject-scoped jobs; only allowlisted STEP uploads'}
 def cleanup():
     now=time.time()
     for k,v in list(UPLOADS.items()):
