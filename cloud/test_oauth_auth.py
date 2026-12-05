@@ -23,41 +23,72 @@ def settings(monkeypatch):
         return jwt.encode(claims, priv, algorithm="RS256", headers={"kid":"test"})
     return token
 
-def request(c, token=None):
-    headers={"Accept":"application/json, text/event-stream"}
+def rpc(c,method,params=None,token=None):
+    headers={"Accept":"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25"}
     if token is not None: headers["Authorization"]="Bearer "+token
-    return c.post("/mcp",headers=headers,json={"jsonrpc":"2.0","id":1,"method":"tools/list"})
+    return c.post("/mcp",headers=headers,json={"jsonrpc":"2.0","id":1,"method":method,"params":params or {}})
 
-def test_metadata_challenge(settings):
-    c=TestClient(pro_server.app)
-    assert c.get("/.well-known/oauth-protected-resource/mcp").json()==a.metadata(a.load_config())
-    r=request(c)
-    assert r.status_code==401 and a.METADATA in r.headers["WWW-Authenticate"]
+def protected_call(c,token=None):
+    return rpc(c,"tools/call",{"name":"upload_step","arguments":{"base64":"bad","sha256":"bad"}},token)
 
-def test_valid_and_legacy(settings):
+def test_metadata_and_tool_security(settings):
     c=TestClient(pro_server.app)
-    for token in (settings(),"t"*40):
-        r=request(c,token)
-        assert r.status_code==200 and len(r.json()["result"]["tools"])==7
+    meta=c.get("/.well-known/oauth-protected-resource/mcp").json()
+    assert meta["resource"]==a.RESOURCE and meta["authorization_servers"]==["https://issuer.example/"]
+    assert a.SCOPE in meta["scopes_supported"]
+    tools=rpc(c,"tools/list").json()["result"]["tools"]
+    schemes={t["name"]:t["securitySchemes"] for t in tools}
+    assert schemes["get_solver_capabilities"]==[{"type":"noauth"}]
+    assert schemes["upload_step"]==[{"type":"oauth2","scopes":[a.SCOPE]}]
+
+def test_unauthenticated_tool_call_triggers_oauth(settings):
+    c=TestClient(pro_server.app)
+    r=protected_call(c)
+    result=r.json()["result"]
+    assert r.status_code==200 and result["isError"] is True
+    assert a.METADATA in result["_meta"]["mcp/www_authenticate"][0]
+    assert a.METADATA in r.headers["WWW-Authenticate"]
+
+def test_noauth_capabilities(settings):
+    c=TestClient(pro_server.app)
+    r=rpc(c,"tools/call",{"name":"get_solver_capabilities","arguments":{}})
+    assert r.status_code==200 and r.json()["result"]["isError"] is False
+
+def test_valid_oauth_and_legacy_disabled(settings):
+    c=TestClient(pro_server.app)
+    assert protected_call(c,settings()).json()["result"]["isError"] is True
+    # Invalid payload proves authentication passed and reached tool validation.
+    assert "mcp/www_authenticate" not in protected_call(c,settings())["result"].get("_meta",{})
+    assert protected_call(c,"t"*40).json()["result"]["_meta"]["mcp/www_authenticate"]
 
 @pytest.mark.parametrize("changes",[
     {"aud":"https://other.example/mcp"},{"aud":["https://other.example/mcp",a.RESOURCE]},
     {"iss":"https://other.example/"},{"sub":"stranger"},{"azp":"other-client"},
     {"scope":"openid"},{"scope":""},{"exp":1},{"iat":4102444800},
-    {"client_id":"client","azp":"other-client"}])
+    {"client_id":"client","azp":"other-client"},{"resource":"https://other.example/mcp"}])
 def test_invalid_claims(settings,changes):
-    assert request(TestClient(pro_server.app),settings(**changes)).status_code==401
+    result=protected_call(TestClient(pro_server.app),settings(**changes)).json()["result"]
+    assert result["isError"] is True and "_meta" in result
+
+def test_audience_array(settings):
+    token=settings(aud=[a.RESOURCE,"https://issuer.example/userinfo"])
+    result=protected_call(TestClient(pro_server.app),token).json()["result"]
+    assert "mcp/www_authenticate" not in result.get("_meta",{})
 
 def test_wrong_signature(settings):
     priv=rsa.generate_private_key(public_exponent=65537,key_size=2048)
     token=jwt.encode(jwt.decode(settings(),options={"verify_signature":False}),priv,algorithm="RS256",headers={"kid":"test"})
-    assert request(TestClient(pro_server.app),token).status_code==401
+    assert "_meta" in protected_call(TestClient(pro_server.app),token).json()["result"]
 
-def test_unconfigured_and_fail_closed(monkeypatch,settings):
+def test_dev_token_disabled_when_oauth_enabled(monkeypatch,settings):
     c=TestClient(pro_server.app)
+    assert protected_call(c,"t"*40).json()["result"]["_meta"]
     monkeypatch.delenv("MDM_OAUTH_ENABLED")
-    assert c.get("/.well-known/oauth-protected-resource/mcp").status_code==404
-    assert request(c,"t"*40).status_code==200
-    monkeypatch.setenv("MDM_OAUTH_ENABLED","1")
+    assert protected_call(c,"t"*40).json()["result"]["isError"] is True
+
+def test_fail_closed_when_oauth_misconfigured(monkeypatch,settings):
+    c=TestClient(pro_server.app)
     monkeypatch.delenv("MDM_OAUTH_JWKS")
-    assert request(c,"t"*40).status_code==503
+    monkeypatch.delenv("MDM_OAUTH_JWKS_URL")
+    assert rpc(c,"tools/list").status_code==200
+    assert protected_call(c,"t"*40).status_code==503

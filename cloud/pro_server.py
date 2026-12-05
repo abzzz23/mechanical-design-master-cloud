@@ -1,6 +1,5 @@
-"""Restricted stateless MCP HTTP prototype; no arbitrary file or code execution."""
+"""Restricted stateless MCP HTTP service with optional OAuth resource-server auth."""
 import hashlib
-import hmac
 import json
 import os
 import threading
@@ -22,18 +21,18 @@ SCHEMA = {'type':'object','additionalProperties':False,'required':['units','node
     'E_MPa':{'type':'number'},'poisson':{'type':'number'},
     'fixed_dofs':{'type':'array','maxItems':3*MAX_NODES,'items':{'type':'array','minItems':2,'maxItems':2,'items':{'type':'integer'}}},
     'forces_N':{'type':'array','maxItems':MAX_NODES,'items':{'type':'array','minItems':3,'maxItems':3,'items':{'type':'number'}}}}}
-TOOLS = [{'name':'get_solver_capabilities','description':'Report actually implemented solvers.','inputSchema':{'type':'object','additionalProperties':False},'annotations':{'readOnlyHint':True}},
-         {'name':'solve_tet4_static','description':'Solve a supplied conforming small tetra mesh, zero-based node indices, DOFs 0=x 1=y 2=z. Forces per node in N. Returns numerical candidate, not certified analysis.','inputSchema':SCHEMA,'annotations':{'readOnlyHint':True,'openWorldHint':False}}]
-
-
+TOOLS = [{'name':'get_solver_capabilities','description':'Use this to inspect available solver engines and limits. Public read-only capability query.','inputSchema':{'type':'object','additionalProperties':False},'annotations':{'readOnlyHint':True}},
+         {'name':'solve_tet4_static','description':'Use this for small supplied conforming TET4 meshes. Requires OAuth scope mdm:solve. Zero-based node indices; DOFs 0=x 1=y 2=z; nodal forces in N. Returns numerical candidate, not certified analysis.','inputSchema':SCHEMA,'annotations':{'readOnlyHint':True,'openWorldHint':False}}]
 TOOLS = TOOLS + jobs.TOOLS
+for item in TOOLS:
+    item['securitySchemes'] = ([{'type':'noauth'}] if item['name']=='get_solver_capabilities'
+                               else [{'type':'oauth2','scopes':[oauth_auth.SCOPE]}])
 
 def capabilities():
     return {'linear_static_tet4':'AVAILABLE','limits':{'nodes':MAX_NODES,'elements':MAX_ELEMENTS},
             'gmsh':jobs.caps()['professional_static'],'calculix':jobs.caps()['professional_static'],'simscale':'NOT_CONFIGURED','cfd':'NOT_CONFIGURED',
             'thermal':'NOT_CONFIGURED','multibody':'NOT_CONFIGURED','electromagnetic':'NOT_CONFIGURED',
-            'professional':jobs.caps(),'step_meshing':'APPROVED_ONLY','auth':'single approved operator; optional external OAuth resource verification; not multi-user'}
-
+            'professional':jobs.caps(),'step_meshing':'APPROVED_ONLY','auth':'OAuth 2.1 single-operator allowlist when enabled; developer bearer only in OAuth-disabled mode'}
 
 def _call(name,args):
     global LAST_RUN
@@ -52,37 +51,30 @@ def _call(name,args):
         return result
     finally: LOCK.release()
 
-
 def call(name,args):
     if name=='solve_tet4_static':
         with jobs.LOCK:
-            if any(v['state']=='RUNNING' for v in jobs.JOBS.values()): raise ValueError('Professional solver busy')
+            if any(v['state']=='RUNNING' for v in jobs.JOBS.values()): raise ValueError('Solver busy')
             return _call(name,args)
     return _call(name,args)
 
-
 async def health(request):
-    return JSONResponse({'service':'mdm-cloud','version':'1.6.0-dev','configured':len(os.environ.get('MDM_DEV_TOKEN',''))>=32})
-
+    try:
+        config = await run_in_threadpool(oauth_auth.load_config)
+    except Exception:
+        config = None
+    configured = config is not None or len(os.environ.get('MDM_DEV_TOKEN','')) >= 32
+    mode = 'oauth' if config is not None else 'developer-token' if configured else 'unconfigured'
+    return JSONResponse({'service':'mdm-cloud','version':'1.6.0-dev','configured':configured,'auth_mode':mode})
 
 async def oauth_metadata(request):
-    try: config = oauth_auth.load_config()
+    try: config = await run_in_threadpool(oauth_auth.load_config)
     except Exception: return Response(status_code=503)
     if not config: return Response(status_code=404)
     return JSONResponse(oauth_auth.metadata(config))
 
-
 async def mcp(request):
     if request.headers.get('origin'): return Response(status_code=403)
-    token = os.environ.get('MDM_DEV_TOKEN','')
-    try: config = await run_in_threadpool(oauth_auth.load_config)
-    except Exception: return Response(status_code=503)
-    if len(token)<32 and not config: return Response(status_code=503)
-    if not await run_in_threadpool(oauth_auth.authenticate, request.headers.get('authorization',''), config, token):
-        challenge = 'Bearer'
-        if config:
-            challenge += ' resource_metadata="' + oauth_auth.METADATA + '", scope="' + oauth_auth.SCOPE + '"'
-        return Response(status_code=401,headers={'WWW-Authenticate':challenge})
     if request.method != 'POST': return Response(status_code=405,headers={'Allow':'POST'})
     if request.headers.get('content-type','').split(';')[0].strip() != 'application/json': return Response(status_code=415)
     if 'application/json' not in request.headers.get('accept',''): return Response(status_code=406)
@@ -104,10 +96,25 @@ async def mcp(request):
     elif method=='ping': result={}
     elif method=='tools/list': result={'tools':TOOLS}
     elif method=='tools/call':
+        name=params.get('name')
+        if name != 'get_solver_capabilities':
+            try:
+                config = await run_in_threadpool(oauth_auth.load_config)
+            except Exception:
+                return Response(status_code=503)
+            dev_token = os.environ.get('MDM_DEV_TOKEN','')
+            if config is None and len(dev_token)<32:
+                return Response(status_code=503)
+            valid = await run_in_threadpool(oauth_auth.authenticate, request.headers.get('authorization',''), config, dev_token)
+            if not valid:
+                result={'content':[{'type':'text','text':'Authentication required. Link an authorized account and retry.'}],
+                        'isError':True,'_meta':{'mcp/www_authenticate':[oauth_auth.challenge(config)]}}
+                return JSONResponse({'jsonrpc':'2.0','id':id,'result':result},
+                                    headers={'WWW-Authenticate':oauth_auth.challenge(config)})
         try:
             args=params.get('arguments',{})
             if not isinstance(args,dict): raise ValueError('Arguments must be an object')
-            data=await run_in_threadpool(call,params.get('name'),args)
+            data=await run_in_threadpool(call,name,args)
             result={'content':[{'type':'text','text':json.dumps(data,allow_nan=False)}],'structuredContent':data,'isError':False}
         except (ValueError,KeyError,TypeError,OverflowError,ArithmeticError) as exc:
             result={'content':[{'type':'text','text':str(exc)}],'isError':True}
