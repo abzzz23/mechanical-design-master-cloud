@@ -6,6 +6,8 @@ import base64
 import getpass
 import hashlib
 import json
+import os
+import sys
 import ssl
 import time
 import urllib.error
@@ -25,15 +27,13 @@ opener = urllib.request.build_opener(
 )
 
 
-def verify():
+def verify(public_only=False):
     with opener.open(BASE + "/healthz", timeout=120) as response:
         health = json.load(response)
     if health.get("service") != "mdm-cloud" or health.get("configured") is not True:
         raise RuntimeError("Unexpected health response")
     print("PASS: public HTTPS health check")
-    token = getpass.getpass("MDM_DEV_TOKEN (hidden input): ").strip()
-    if len(token) < 32:
-        raise ValueError("Missing or invalid developer token")
+    token = ""
     seq = 0
 
     def request(method, params=None, auth=True, notification=False):
@@ -74,6 +74,14 @@ def verify():
     else:
         raise RuntimeError("Unauthenticated request was accepted")
     print("PASS: unauthenticated MCP rejected with HTTP 401")
+    if public_only:
+        print("PUBLIC_HTTPS_CHECK_OK (no authenticated solve performed)")
+        return
+    token = os.environ.get("MDM_DEV_TOKEN", "").strip()
+    if not token and os.environ.get("CI") != "true":
+        token = getpass.getpass("MDM_DEV_TOKEN (hidden input): ").strip()
+    if len(token) < 32:
+        raise RuntimeError("BLOCKED: configure repository Actions secret MDM_DEV_TOKEN; no solve performed")
     hello = request("initialize", {
         "protocolVersion": VERSION,
         "capabilities": {},
@@ -137,4 +145,4 @@ def verify():
 
 
 if __name__ == "__main__":
-    verify()
+    verify(public_only='--public-only' in sys.argv[1:])

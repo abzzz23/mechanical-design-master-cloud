@@ -1,0 +1,27 @@
+name: Render HTTPS verification
+on:
+  push:
+    branches: [feature/cloud-mcp-scaffold]
+    paths:
+      - '.github/workflows/render-https-ci.yml'
+      - 'cloud/verify_render_https.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-https:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 cloud/verify_render_https.py --public-only
+  authenticated-solver:
+    needs: public-https
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify authenticated remote solver (requires repository secret)
+        env:
+          MDM_DEV_TOKEN: ${{ secrets.MDM_DEV_TOKEN }}
+        run: python3 cloud/verify_render_https.py
