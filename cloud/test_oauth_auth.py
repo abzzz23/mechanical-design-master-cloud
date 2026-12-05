@@ -64,7 +64,7 @@ def test_valid_oauth_and_legacy_disabled(settings):
     assert protected_call(c,"t"*40).json()["result"]["_meta"]["mcp/www_authenticate"]
 
 @pytest.mark.parametrize("changes",[
-    {"aud":"https://other.example/mcp"},{"aud":["https://other.example/mcp",a.RESOURCE]},
+    {"aud":"https://other.example/mcp"},{"aud":["https://other.example/mcp","https://other.example/userinfo"]},
     {"iss":"https://other.example/"},{"sub":"stranger"},{"azp":"other-client"},
     {"scope":"openid"},{"scope":""},{"exp":1},{"iat":4102444800},
     {"client_id":"client","azp":"other-client"},{"resource":"https://other.example/mcp"}])
