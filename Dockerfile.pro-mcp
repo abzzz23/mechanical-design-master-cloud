@@ -1,0 +1,10 @@
+FROM python:3.12-slim-bookworm
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PORT=10000
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends calculix-ccx libglu1-mesa && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt requirements-solver.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-solver.txt && useradd --create-home --uid 10001 appuser
+COPY cloud/fea.py cloud/pro_fea.py cloud/pro_server.py cloud/jobs.py cloud/pro_worker.py cloud/contours.py ./cloud/
+USER appuser
+EXPOSE 10000
+CMD ["sh","-c","exec uvicorn cloud.pro_server:app --host 0.0.0.0 --port ${PORT} --workers 1 --limit-concurrency 8 --timeout-keep-alive 5 --no-access-log"]

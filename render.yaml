@@ -3,10 +3,10 @@ services:
     name: mechanical-design-master-cloud-dev
     runtime: docker
     plan: free
-    dockerfilePath: ./Dockerfile
+    dockerfilePath: ./Dockerfile.pro-mcp
     healthCheckPath: /healthz
     branch: feature/cloud-mcp-scaffold
     autoDeployTrigger: "off"
     envVars:
       - key: MDM_DEV_TOKEN
-        sync: false
+        generateValue: true
