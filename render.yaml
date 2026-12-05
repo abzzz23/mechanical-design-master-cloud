@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: mechanical-design-master-cloud-dev
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    branch: feature/cloud-mcp-scaffold
+    autoDeployTrigger: "off"
+    envVars:
+      - key: MDM_DEV_TOKEN
+        sync: false
