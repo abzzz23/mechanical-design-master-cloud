@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "mechanical-design-master-cloud": {
+      "type": "http",
+      "url": "https://mechanical-design-master-cloud-dev.onrender.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "cimd"
+            },
+            "defaultScopes": ["mdm:solve"]
+          }
+        }
+      }
+    }
+  }
+}

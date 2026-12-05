@@ -110,4 +110,4 @@ def metadata(config):
 def challenge(config):
     if config is None:
         return 'Bearer'
-    return 'Bearer resource_metadata="' + METADATA + '", scope="' + SCOPE + '"'
+    return 'Bearer resource_metadata="' + METADATA + '", scope="' + SCOPE + '", error="invalid_token", error_description="Authentication required"'

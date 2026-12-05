@@ -49,6 +49,8 @@ def test_unauthenticated_tool_call_triggers_oauth(settings):
     result=r.json()["result"]
     assert r.status_code==200 and result["isError"] is True
     assert a.METADATA in result["_meta"]["mcp/www_authenticate"][0]
+    assert 'error="invalid_token"' in result["_meta"]["mcp/www_authenticate"][0]
+    assert 'error_description="Authentication required"' in result["_meta"]["mcp/www_authenticate"][0]
     assert a.METADATA in r.headers["WWW-Authenticate"]
 
 def test_noauth_capabilities(settings):
