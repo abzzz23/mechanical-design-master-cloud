@@ -1,9 +1,9 @@
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PORT=10000 PATH=/opt/venv/bin:$PATH
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv calculix-ccx libglu1-mesa ca-certificates && rm -rf /var/lib/apt/lists/* && python3 -m venv /opt/venv
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv calculix-ccx libglu1-mesa libgl1 ca-certificates && rm -rf /var/lib/apt/lists/* && python3 -m venv /opt/venv
 COPY requirements.txt requirements-solver.txt ./
-RUN pip install --no-cache-dir -r requirements.txt -r requirements-solver.txt && useradd --create-home --uid 10001 appuser
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-solver.txt && python -c 'import gmsh; print(gmsh.__version__)' && useradd --create-home --uid 10001 appuser
 COPY cloud/fea.py cloud/pro_fea.py cloud/pro_server.py cloud/jobs.py cloud/pro_worker.py cloud/contours.py ./cloud/
 USER appuser
 EXPOSE 10000
