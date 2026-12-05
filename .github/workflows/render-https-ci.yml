@@ -3,7 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [feature/cloud-mcp-scaffold]
-    paths: [.github/workflows/render-https-ci.yml]
+    paths:
+      - .github/workflows/render-https-ci.yml
+      - cloud/verify_render_https.py
 permissions:
   contents: read
 jobs:
