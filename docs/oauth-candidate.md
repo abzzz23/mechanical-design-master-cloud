@@ -30,4 +30,8 @@ Set only after a real Auth0 tenant and ChatGPT CIMD client have been created:
 
 The service validates RS256 signature, issuer, audience, subject, client, expiry, issued-at, optional resource claim and scope. OAuth mode disables the legacy MDM_DEV_TOKEN bypass. The JWT subject is used as the per-user owner namespace for upload/job access. Each subject can retain four jobs and four uploads; the instance retains twelve jobs/uploads total and has one global solver slot. Jobs are in-memory and restart erases them. Upload hashes still require operator approval; arbitrary user STEP uploads are not enabled until native CAD parser isolation is strengthened.
 
+## Public HTTPS verification
+
+After enabling OAuth, run `python3 cloud/verify_render_https.py --oauth --public-only` to check discovery metadata, public tool metadata and the authentication challenge. Run `python3 cloud/verify_render_https.py --oauth` with a current access token from the configured client to verify a real benchmark and the result files. The verifier reads `MDM_OAUTH_ACCESS_TOKEN` or prompts without echoing it. The GitHub Actions HTTPS workflow continues to use the existing developer-token secret while the development deployment is in developer-token mode.
+
 Before public release, verify a genuine ChatGPT authorization-code + PKCE flow, refresh-token renewal, revocation, multiple-user isolation, and an actual solver job via the public HTTPS endpoint. Never put client secrets, access tokens, refresh tokens, or private keys in Git or this document.
