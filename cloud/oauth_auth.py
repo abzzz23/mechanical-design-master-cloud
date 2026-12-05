@@ -55,7 +55,6 @@ def load_config():
         if not keys:
             raise ValueError("No supported verification keys")
     else:
-        from urllib.parse import urlsplit
         jw = urlsplit(jwks_url)
         if jw.scheme != "https" or not jw.hostname or jw.hostname.lower() != u.hostname.lower() or jw.username or jw.password or jw.query or jw.fragment:
             raise ValueError("JWKS URL must be HTTPS on the configured issuer host")
