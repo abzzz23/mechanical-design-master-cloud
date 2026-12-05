@@ -181,6 +181,7 @@ def run(step,spec,out):
     free_error=float(np.linalg.norm(free)/scale)
     checks={'force_balance':float(np.linalg.norm(balance)/scale)<1e-4,'moment_balance':float(np.linalg.norm(moment)/(scale*length))<1e-4,'free_dof_balance':free_error<1e-4,'fixed_displacement':max(abs(u[i,d]) for i,d in fixed)<1e-9,'volume_agreement':mesh['relative_volume_error']<.05}
     work=float(np.sum(f*u)); checks['positive_work']=work>0
+    checks={k:bool(v) for k,v in checks.items()}
     vtk(out,xyz,tet,u,s,mises)
     report={'status':'SOLVED_CANDIDATE' if all(checks.values()) else 'FAILED_NUMERICAL_CHECKS','units':'N-mm-MPa','source_sha256':source_hash,'mesh':mesh,'selections':selection,'checks':checks,'force_balance_N':balance.tolist(),'moment_balance_Nmm':moment.tolist(),'free_dof_relative_error':free_error,'reaction_N':reactions.sum(axis=0).tolist(),'applied_force_N':f.sum(axis=0).tolist(),'max_displacement_mm':float(np.linalg.norm(u,axis=1).max()),'max_von_mises_MPa':float(mises.max()),'compliance_Nmm':work,'stress_min_MPa':s.min(axis=0).tolist(),'stress_max_MPa':s.max(axis=0).tolist(),'solver_banner':log[:500],'files':{n:digest(out/n) for n in ['spec.json','mesh.msh','job.inp','job.dat','job.frd','solver.log','results.vtk']},'limitations':['Single solid, isotropic linear elasticity, C3D4, planar boundary regions, nodal consistent traction; no contact or nonlinear analysis.','Numerical checks are not engineering approval. Peak stress may be singular.']}
     (out/'report.json').write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')
