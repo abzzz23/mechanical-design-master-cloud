@@ -17,7 +17,7 @@ jobs:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends calculix-ccx libglu1-mesa
       - run: python -m pip install -r requirements-test.txt -r requirements-solver.txt
-      - run: OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m pytest -q cloud/test_cloud.py cloud/test_pro_fea.py cloud/test_pro_mcp.py
+      - run: OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m pytest -q cloud/test_cloud.py cloud/test_pro_fea.py cloud/test_pro_mcp.py cloud/test_oauth_auth.py
       - uses: actions/upload-artifact@v4
         with:
           name: pro-mcp-real-results

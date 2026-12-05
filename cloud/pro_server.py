@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 from cloud.fea import solve, MAX_NODES, MAX_ELEMENTS
-from cloud import jobs
+from cloud import jobs, oauth_auth
 
 VERSIONS = ('2025-03-26','2025-06-18','2025-11-25')
 LIMIT = 800 * 1024
@@ -32,7 +32,7 @@ def capabilities():
     return {'linear_static_tet4':'AVAILABLE','limits':{'nodes':MAX_NODES,'elements':MAX_ELEMENTS},
             'gmsh':jobs.caps()['professional_static'],'calculix':jobs.caps()['professional_static'],'simscale':'NOT_CONFIGURED','cfd':'NOT_CONFIGURED',
             'thermal':'NOT_CONFIGURED','multibody':'NOT_CONFIGURED','electromagnetic':'NOT_CONFIGURED',
-            'professional':jobs.caps(),'step_meshing':'APPROVED_ONLY','auth':'single developer bearer token; not multi-user OAuth'}
+            'professional':jobs.caps(),'step_meshing':'APPROVED_ONLY','auth':'single approved operator; optional external OAuth resource verification; not multi-user'}
 
 
 def _call(name,args):
@@ -65,12 +65,24 @@ async def health(request):
     return JSONResponse({'service':'mdm-cloud','version':'1.6.0-dev','configured':len(os.environ.get('MDM_DEV_TOKEN',''))>=32})
 
 
+async def oauth_metadata(request):
+    try: config = oauth_auth.load_config()
+    except Exception: return Response(status_code=503)
+    if not config: return Response(status_code=404)
+    return JSONResponse(oauth_auth.metadata(config))
+
+
 async def mcp(request):
-    token = os.environ.get('MDM_DEV_TOKEN','')
-    if len(token)<32: return Response(status_code=503)
-    if not hmac.compare_digest(request.headers.get('authorization','').encode(),('Bearer '+token).encode()):
-        return Response(status_code=401,headers={'WWW-Authenticate':'Bearer'})
     if request.headers.get('origin'): return Response(status_code=403)
+    token = os.environ.get('MDM_DEV_TOKEN','')
+    try: config = await run_in_threadpool(oauth_auth.load_config)
+    except Exception: return Response(status_code=503)
+    if len(token)<32 and not config: return Response(status_code=503)
+    if not await run_in_threadpool(oauth_auth.authenticate, request.headers.get('authorization',''), config, token):
+        challenge = 'Bearer'
+        if config:
+            challenge += ' resource_metadata="' + oauth_auth.METADATA + '", scope="' + oauth_auth.SCOPE + '"'
+        return Response(status_code=401,headers={'WWW-Authenticate':challenge})
     if request.method != 'POST': return Response(status_code=405,headers={'Allow':'POST'})
     if request.headers.get('content-type','').split(';')[0].strip() != 'application/json': return Response(status_code=415)
     if 'application/json' not in request.headers.get('accept',''): return Response(status_code=406)
@@ -104,4 +116,4 @@ async def mcp(request):
     else: return err(-32601,'Method not found',id)
     return JSONResponse({'jsonrpc':'2.0','id':id,'result':result})
 
-app = Starlette(routes=[Route('/healthz',health),Route('/mcp',mcp,methods=['POST','GET','DELETE'])])
+app = Starlette(routes=[Route('/healthz',health),Route('/.well-known/oauth-protected-resource/mcp',oauth_metadata),Route('/.well-known/oauth-protected-resource',oauth_metadata),Route('/mcp',mcp,methods=['POST','GET','DELETE'])])
