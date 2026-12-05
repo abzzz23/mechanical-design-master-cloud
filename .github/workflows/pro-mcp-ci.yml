@@ -27,4 +27,4 @@ jobs:
           docker run -d --name mdm-test -p 127.0.0.1:10000:10000 -e MDM_DEV_TOKEN=test-only-012345678901234567890123456789 mdm-pro-mcp
           trap 'docker rm -f mdm-test' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:10000/healthz && break; sleep 1; done
-          curl -fsS http://127.0.0.1:10000/mcp -H 'Authorization: Bearer test-only-012345678901234567890123456789' -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python -c 'import json,sys; assert len(json.load(sys.stdin)["result"]["tools"])==7'
+          MDM_DEV_TOKEN=test-only-012345678901234567890123456789 python cloud/smoke_pro_http.py

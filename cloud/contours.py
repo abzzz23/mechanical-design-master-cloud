@@ -29,14 +29,14 @@ def render(path,out):
     def color(t):
         t=max(0,min(1,float(t))); return '#%02x%02x%02x'%(int(255*t),int(180*(1-abs(2*t-1))),int(255*(1-t)))
     for name,values,unit,element in [('stress',stress,'MPa',True),('displacement',np.linalg.norm(u,axis=1),'mm',False)]:
-        lo=float(values.min()); hi=float(values.max()); span=hi-lo
+        lo=float(values.min()); hi=float(values.max()); span=hi-lo; uniform=span<=1e-8*max(abs(lo),abs(hi),1e-20)
         parts=['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 650 570"><rect width="650" height="570" fill="white"/>',
                f'<text x="20" y="25" font-size="16">{name} ({unit}) - undeformed exterior</text>']
         for f,i in faces:
             v=values[i] if element else values[list(f)].mean()
             pts=' '.join(f'{xy[k,0]:.3f},{xy[k,1]:.3f}' for k in f)
-            parts.append(f'<polygon points="{pts}" fill="{color((v-lo)/span if span>1e-15 else .5)}" stroke="#444" stroke-width=".25"/>')
+            parts.append(f'<polygon points="{pts}" fill="{color((v-lo)/span if not uniform else .5)}" stroke="#444" stroke-width=".25"/>')
         for k in range(80):
-            parts.append(f'<rect x="{45+5*k}" y="525" width="5.2" height="12" fill="{color(k/79)}"/>')
+            parts.append(f'<rect x="{45+5*k}" y="525" width="5.2" height="12" fill="{color(.5 if uniform else k/79)}"/>')
         parts.append(f'<text x="45" y="553" font-size="13">{lo:.6g}</text><text x="445" y="553" font-size="13" text-anchor="end">{hi:.6g} {unit}</text></svg>')
         (Path(out)/(name+'.svg')).write_text(''.join(parts))

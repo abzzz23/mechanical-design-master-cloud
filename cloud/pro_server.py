@@ -30,12 +30,12 @@ TOOLS = TOOLS + jobs.TOOLS
 
 def capabilities():
     return {'linear_static_tet4':'AVAILABLE','limits':{'nodes':MAX_NODES,'elements':MAX_ELEMENTS},
-            'gmsh':'NOT_CONFIGURED','calculix':'NOT_CONFIGURED','simscale':'NOT_CONFIGURED','cfd':'NOT_CONFIGURED',
+            'gmsh':jobs.caps()['professional_static'],'calculix':jobs.caps()['professional_static'],'simscale':'NOT_CONFIGURED','cfd':'NOT_CONFIGURED',
             'thermal':'NOT_CONFIGURED','multibody':'NOT_CONFIGURED','electromagnetic':'NOT_CONFIGURED',
             'professional':jobs.caps(),'step_meshing':'APPROVED_ONLY','auth':'single developer bearer token; not multi-user OAuth'}
 
 
-def call(name,args):
+def _call(name,args):
     global LAST_RUN
     if name == 'get_solver_capabilities':
         if args: raise ValueError('No arguments expected')
@@ -51,6 +51,14 @@ def call(name,args):
         result['input_sha256'] = hashlib.sha256(json.dumps(args,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
         return result
     finally: LOCK.release()
+
+
+def call(name,args):
+    if name=='solve_tet4_static':
+        with jobs.LOCK:
+            if any(v['state']=='RUNNING' for v in jobs.JOBS.values()): raise ValueError('Professional solver busy')
+            return _call(name,args)
+    return _call(name,args)
 
 
 async def health(request):

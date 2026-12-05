@@ -52,6 +52,8 @@ def test_real_http_job(monkeypatch,tmp_path):
         assert len(data)==item['bytes'] and hashlib.sha256(data).hexdigest()==item['sha256']
         if name.endswith('.svg'): assert b'<polygon' in data and b'undeformed exterior' in data
         if name=='stress.svg':
+            import re
+            assert len(set(re.findall(rb'<polygon[^>]*fill="([^"]+)',data)))==1
             from pathlib import Path
             Path('benchmark-output').mkdir(exist_ok=True); Path('benchmark-output/stress.svg').write_bytes(data)
         if name=='displacement.svg':
