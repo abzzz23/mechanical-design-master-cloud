@@ -1,0 +1,27 @@
+name: Professional solver tests
+on:
+  push:
+    branches: [feature/cloud-mcp-scaffold]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  real-gmsh-calculix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends calculix-ccx libglu1-mesa
+      - run: python -m pip install -r requirements-test.txt -r requirements-solver.txt
+      - run: dpkg-query -W calculix-ccx && python -c 'import gmsh; print("Gmsh", gmsh.__version__)' && command -v ccx
+      - run: OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m pytest -q -s cloud/test_pro_fea.py
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: real-solver-benchmark
+          path: benchmark-output/
+      - run: docker build -f Dockerfile.solver -t mdm-pro-solver .

@@ -1,0 +1,11 @@
+# Professional solver integration, v1.6.0-dev
+
+Existing small NumPy TET4 and restricted MCP prototype remain unchanged. This new CLI runs genuine Gmsh and CalculiX, not a simulated response. It is not exposed through the remote MCP service yet: untrusted STEP parsing requires isolated, resource-limited workers and secure file handling before any public deployment.
+
+Supported: one closed solid, STEP import in mm, first-order tetrahedra, isotropic linear elastic static analysis, axis-aligned planar boundary selections with zero displacement DOFs and area-weighted consistent nodal traction. Check CAD bounding box and all selected areas against the intended model. No contact, assemblies, bolt preload, shell elements, nonlinear material, CFD or thermal physics.
+
+Install `calculix-ccx` and `libglu1-mesa` using Ubuntu/Debian package manager; install Python deps from requirements-solver.txt. Run `python -m cloud.pro_fea input.step spec.json output_dir`. The output directory must not exist. For a three-level study: `python -m cloud.pro_fea input.step spec.json study --sizes 0.5 0.3 0.18 --tol 0.02` (example sizes in mm, adapt to the actual part). See cloud/test_pro_fea.py for a complete benchmark spec. The solver stores mesh, input deck, DAT/FRD, VTK, raw log, checks and SHA-256. Each TET4 element stress is integration-point data; VTK displacement is nodal. Compare at least three increasing mesh element counts, with two consecutive changes in max displacement, max von Mises stress and compliance within the selected tolerance. A small change does not prove mesh adequacy, especially at stress singularities. Numerical candidate only, not manufacturing approval.
+
+Run `python -m pytest -q -s cloud/test_pro_fea.py` with both engines installed. CI creates a true STEP cube with Gmsh OCC, solves three meshes and compares against analytical uniaxial tension. A successful test is not proof of arbitrary geometry or physical safety. Dockerfile.solver is a CLI image, not a hosted endpoint. Run it with mounted input and writable output directory; no shell or arbitrary code is passed to the solver by the Python adapter.
+
+References: https://gmsh.info/doc/texinfo/ ; https://www.calculix.de/ ; https://feacluster.com/CalculiX/ccx_2.18/doc/ccx/node307.html (RF is external force, including applied CLOAD; subtract CLOAD to obtain reaction).
