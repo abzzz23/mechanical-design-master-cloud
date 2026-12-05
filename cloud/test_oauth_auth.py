@@ -32,6 +32,8 @@ def protected_call(c,token=None):
     return rpc(c,"tools/call",{"name":"upload_step","arguments":{"base64":"bad","sha256":"bad"}},token)
 
 def test_metadata_and_tool_security(settings):
+    config=a.load_config()
+    assert config is not None
     c=TestClient(pro_server.app)
     meta=c.get("/.well-known/oauth-protected-resource/mcp").json()
     assert meta["resource"]==a.RESOURCE and meta["authorization_servers"]==["https://issuer.example/"]
@@ -58,7 +60,7 @@ def test_valid_oauth_and_legacy_disabled(settings):
     c=TestClient(pro_server.app)
     assert protected_call(c,settings()).json()["result"]["isError"] is True
     # Invalid payload proves authentication passed and reached tool validation.
-    assert "mcp/www_authenticate" not in protected_call(c,settings())["result"].get("_meta",{})
+    assert "mcp/www_authenticate" not in protected_call(c,settings()).json()["result"].get("_meta",{})
     assert protected_call(c,"t"*40).json()["result"]["_meta"]["mcp/www_authenticate"]
 
 @pytest.mark.parametrize("changes",[
@@ -89,6 +91,6 @@ def test_dev_token_disabled_when_oauth_enabled(monkeypatch,settings):
 def test_fail_closed_when_oauth_misconfigured(monkeypatch,settings):
     c=TestClient(pro_server.app)
     monkeypatch.delenv("MDM_OAUTH_JWKS")
-    monkeypatch.delenv("MDM_OAUTH_JWKS_URL")
+    monkeypatch.delenv("MDM_OAUTH_JWKS_URL",raising=False)
     assert rpc(c,"tools/list").status_code==200
     assert protected_call(c,"t"*40).status_code==503

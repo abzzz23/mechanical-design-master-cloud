@@ -16,7 +16,7 @@ def client(monkeypatch):
 
 def test_guards(monkeypatch):
     c,rpc,tool=client(monkeypatch)
-    assert c.post('/mcp',json={}).status_code in (200,400)
+    assert c.post('/mcp',headers={'Accept':'application/json, text/event-stream'},json={}).status_code==400
     assert rpc('initialize',{'protocolVersion':'2025-11-25'}).status_code==200
     tools=rpc('tools/list').json()['result']['tools']
     assert len(tools)==7
